@@ -1,5 +1,5 @@
 [README.md](https://github.com/user-attachments/files/31343355/README.md)
-# Plot Digitizer
+# DSC Plot Digitizer
 
 グラフ画像（線でつながった折れ線グラフ・散布図など）からデータ点を抽出し、数値化（CSV化）するブラウザ完結型ツールです。サーバー不要の単一HTMLファイルで、`plot_digitizer.html` をブラウザで開くだけで動作します。
 インプットはDSC（示差走査熱量測定）チャートを想定しており、WebPlotDigitizer(https://automeris.io/)よりも抽出点を多点化し、微分曲線も同時出力できるようにしています。
