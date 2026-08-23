@@ -355,6 +355,63 @@ table.pts .del:hover{ color:var(--danger); }
 
 .legend-mini{ display:flex; align-items:center; gap:5px; font-size:10.5px; color:var(--muted-2); }
 .dot{ width:8px; height:8px; border-radius:50%; display:inline-block; }
+
+/* ---------- DSC workflow / analysis UI ---------- */
+.workflow{
+  display:flex; align-items:center; gap:6px; flex:1; min-width:360px;
+  margin-left:18px; color:var(--muted-2);
+}
+.workflow-step{
+  display:flex; align-items:center; gap:5px; white-space:nowrap;
+  font-size:10.5px; padding:5px 7px; border:1px solid transparent; border-radius:4px;
+}
+.workflow-step .step-no{ font-family:var(--mono); color:var(--muted-2); }
+.workflow-step.done{ color:var(--ok); }
+.workflow-step.done .step-no{ color:var(--ok); }
+.workflow-step.active{ color:var(--accent); border-color:var(--accent-dim); background:rgba(94,234,212,.07); }
+.workflow-step.active .step-no{ color:var(--accent); }
+.workflow-arrow{ color:var(--border); }
+.canvas-toolbar .tool-active{ background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.view-switch{ display:flex; gap:4px; margin-top:8px; }
+.view-switch .btn{ flex:1; justify-content:center; padding:5px 4px; font-size:10.5px; }
+.loupe{
+  position:absolute; width:176px; height:176px; border:2px solid var(--accent);
+  border-radius:50%; overflow:hidden; pointer-events:none; display:none; z-index:4;
+  background:#0B0E10; box-shadow:0 5px 24px rgba(0,0,0,.55), 0 0 0 3px rgba(94,234,212,.12);
+}
+.loupe canvas{ width:100%; height:100%; display:block; }
+.loupe .cross-h,.loupe .cross-v{ position:absolute; background:rgba(94,234,212,.65); }
+.loupe .cross-h{ left:0; right:0; top:50%; height:1px; }
+.loupe .cross-v{ top:0; bottom:0; left:50%; width:1px; }
+.analysis-panel{ border-bottom:1px solid var(--border-soft); padding:12px; }
+.analysis-title{ font-size:11.5px; letter-spacing:.05em; font-weight:600; }
+.analysis-sub{ color:var(--muted-2); font-size:10px; margin-top:3px; }
+.metric-grid{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:11px; }
+.metric{ padding:7px 8px; background:#101416; border:1px solid var(--border-soft); border-radius:4px; }
+.metric .metric-label{ color:var(--muted); font-size:10px; }
+.metric .metric-value{ font-family:var(--mono); color:var(--text); font-size:13px; margin-top:3px; }
+.metric .metric-source{ color:var(--accent); font-size:9px; margin-top:3px; }
+.analysis-tabs{ display:flex; gap:4px; margin-top:10px; }
+.analysis-tabs .btn{ flex:1; justify-content:center; font-size:10.5px; padding:5px; }
+.quality{ margin-top:11px; padding-top:10px; border-top:1px solid var(--border-soft); }
+.quality-head{ display:flex; justify-content:space-between; color:var(--muted); font-size:10.5px; }
+.quality-stars{ color:var(--amber); letter-spacing:1px; margin:4px 0; }
+.quality-note{ color:var(--muted-2); font-size:10px; line-height:1.45; }
+.analysis-options{ margin-top:10px; padding-top:10px; border-top:1px solid var(--border-soft); }
+.analysis-options summary{ cursor:pointer; color:var(--muted); font-size:10.5px; }
+.analysis-options .col{ margin-top:9px; }
+.warning-list{ margin-top:9px; display:flex; flex-direction:column; gap:4px; }
+.warning{ color:var(--amber); font-size:10px; line-height:1.35; }
+.table-toggle{ cursor:pointer; padding:10px 12px; border-top:1px solid var(--border-soft); color:var(--muted); font-size:10.5px; }
+.table-toggle::after{ content:' ▾'; color:var(--muted-2); }
+.table-section.collapsed .table-wrap,.table-section.collapsed .stat-strip,.table-section.collapsed .right-actions{ display:none; }
+.point-detail{ border-top:1px solid var(--border-soft); padding:10px 12px; font-family:var(--mono); font-size:10.5px; color:var(--muted); }
+.table-actions{ display:flex; gap:6px; padding:10px 12px; border-top:1px solid var(--border-soft); }
+.table-actions .btn{ flex:1; justify-content:center; font-size:10.5px; padding:6px 4px; }
+.point-detail b{ color:var(--text); font-weight:500; }
+.nudge-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin-top:8px; }
+.nudge-grid .btn{ justify-content:center; padding:4px; }
+@media (max-width:1100px){ .workflow{ margin-left:0; gap:2px; } .workflow-step{ padding:4px; } .workflow-arrow{ display:none; } }
 </style>
 </head>
 <body>
@@ -367,8 +424,20 @@ table.pts .del:hover{ color:var(--danger); }
       <h1>PLOT DIGITIZER</h1>
       <span class="sub">v1 / local-only</span>
     </div>
+    <div class="workflow" id="workflow">
+      <div class="workflow-step active" data-step="1"><span class="step-no">01</span>画像</div>
+      <span class="workflow-arrow">→</span>
+      <div class="workflow-step" data-step="2"><span class="step-no">02</span>軸</div>
+      <span class="workflow-arrow">→</span>
+      <div class="workflow-step" data-step="3"><span class="step-no">03</span>曲線</div>
+      <span class="workflow-arrow">→</span>
+      <div class="workflow-step" data-step="4"><span class="step-no">04</span>解析</div>
+      <span class="workflow-arrow">→</span>
+      <div class="workflow-step" data-step="5"><span class="step-no">05</span>出力</div>
+    </div>
     <div class="topbar-actions">
-      <button class="btn xs ghost ap-btn" id="btnUndo" disabled>元に戻す</button>
+      <button class="btn xs ghost ap-btn" id="btnUndo" disabled>↶ Undo</button>
+      <button class="btn xs ghost ap-btn" id="btnRedo" disabled>↷ Redo</button>
       <button class="btn xs danger ghost ap-btn" id="btnReset">全リセット</button>
     </div>
   </div>
@@ -524,13 +593,20 @@ table.pts .del:hover{ color:var(--danger); }
         <button class="btn xs" id="btnZoomIn">＋</button>
         <button class="btn xs" id="btnFit">画面に合わせる</button>
         <div class="sep"></div>
+        <button class="btn xs" id="btnLoupe">ルーペ 8x</button>
+        <button class="btn xs" id="btnPan">パン</button>
+        <button class="btn xs" id="btnCurveMode">曲線選択</button>
+        <button class="btn xs" id="btnCanvasAdd">点追加</button>
+        <button class="btn xs" id="btnFine">微調整</button>
+        <div class="sep"></div>
         <span class="legend-mini"><span class="dot" style="background:var(--accent)"></span>抽出点</span>
         <span class="legend-mini"><span class="dot" style="background:var(--amber)"></span>キャリブレーション点</span>
         <div class="sep"></div>
         <span class="chip" id="modeChip">モード: 選択</span>
       </div>
       <div class="canvas-wrap" id="canvasWrap">
-        <canvas id="stage"></canvas>
+        <canvas id="stage" tabindex="0" aria-label="DSCグラフキャンバス"></canvas>
+        <div class="loupe" id="loupe"><canvas id="loupeCanvas"></canvas><span class="cross-h"></span><span class="cross-v"></span></div>
         <div class="empty-state" id="emptyState">
           <div class="empty-inner">
             <div class="dropzone" id="dropzone">
@@ -547,10 +623,41 @@ table.pts .del:hover{ color:var(--danger); }
 
     <!-- ---------------- RIGHT SIDE: table ---------------- -->
     <div class="side right" style="padding:0;">
+      <div class="analysis-panel">
+        <div class="analysis-title">DSC ANALYSIS</div>
+        <div class="analysis-sub" id="analysisSubtitle">画像を読み込み、曲線を抽出してください</div>
+        <div class="metric-grid">
+          <div class="metric"><div class="metric-label">Peak temperature</div><div class="metric-value" id="metricPeak">—</div><div class="metric-source" id="metricPeakSource">未計算</div></div>
+          <div class="metric"><div class="metric-label">Peak heat flow</div><div class="metric-value" id="metricPeakY">—</div><div class="metric-source">Calculated</div></div>
+          <div class="metric"><div class="metric-label">Onset candidate</div><div class="metric-value" id="metricOnset">—</div><div class="metric-source">Tangent intersection</div></div>
+          <div class="metric"><div class="metric-label">Area</div><div class="metric-value" id="metricArea">—</div><div class="metric-source">Baseline dependent</div></div>
+        </div>
+        <div class="analysis-tabs">
+          <button class="btn active" id="tabDsc">DSC</button>
+          <button class="btn" id="tabDdsc">DDSC</button>
+        </div>
+        <div class="view-switch" id="viewSwitch">
+          <button class="btn active" data-view="original">Original</button><button class="btn" data-view="dsc">DSC</button><button class="btn" data-view="overlay">Overlay</button><button class="btn" data-view="difference">Difference</button>
+        </div>
+        <div class="quality">
+          <div class="quality-head"><span>抽出品質（ヒューリスティック）</span><b id="qualityScore">—</b></div>
+          <div class="quality-stars" id="qualityStars">☆☆☆☆☆</div>
+          <div class="quality-note" id="qualityNote">色距離・連続性・点密度・外れ値除去から算出します。統計的な信頼度ではありません。</div>
+        </div>
+        <div class="warning-list" id="warningList"><div class="warning">⚠ キャリブレーションが未完了です</div></div>
+        <div class="point-detail" id="pointDetail">点を選択すると詳細を表示します。</div>
+      </div>
+      <div class="table-section collapsed" id="tableSection">
       <div class="row between" style="padding:14px 14px 0;">
         <h2 style="font-size:11.5px;text-transform:uppercase;letter-spacing:0.04em;color:var(--text);margin:0;">抽出データ</h2>
         <span class="chip" id="ptCount">0 点</span>
       </div>
+      <div class="table-actions">
+        <button class="btn" id="btnAddRow">行を追加</button>
+        <button class="btn primary" id="btnCsv">CSVをダウンロード</button>
+        <button class="btn" id="btnCopy">クリップボードへコピー</button>
+      </div>
+      <div class="table-toggle" id="tableToggle">データテーブル</div>
       <div class="table-wrap">
         <table class="pts">
           <thead><tr><th></th><th>X</th><th>Y</th><th></th></tr></thead>
@@ -562,10 +669,6 @@ table.pts .del:hover{ color:var(--danger); }
         <span>X範囲: <b id="statXRange">—</b></span>
         <span>Y範囲: <b id="statYRange">—</b></span>
       </div>
-      <div class="right-actions">
-        <button class="btn block" id="btnAddRow">行を追加</button>
-        <button class="btn block primary" id="btnCsv">CSVをダウンロード</button>
-        <button class="btn block" id="btnCopy">クリップボードへコピー</button>
       </div>
     </div>
 
@@ -611,12 +714,18 @@ const state = {
   tool: 'select',        // 'select' | 'add-point' | 'calib' | 'color-pick'
   calibTarget: null,     // which calib key is armed
   points: [],             // {px,py,x,y}
+  ddscPoints: [],         // resampled {x,y,dy}
+  ddscReady: false,
   selectedIdx: -1,
   dragIdx: -1,
 
   calibOcrBusyKey: null,  // calib key currently being auto-OCR'd, if any
 
   undoStack: [],
+  redoStack: [],
+  viewMode: 'original',
+  analysisMode: 'dsc',
+  loupe: {enabled:true, zoom:8},
 };
 
 const CALIB_KEYS = ['X1','X2','Y1','Y2'];
@@ -632,6 +741,9 @@ const canvasWrap = $('canvasWrap');
 const emptyState = $('emptyState');
 const readout = $('readout');
 const toastEl = $('toast');
+const loupeEl = $('loupe');
+const loupeCanvas = $('loupeCanvas');
+const loupeCtx = loupeCanvas.getContext('2d');
 
 /* =========================================================================
    UTIL
@@ -646,7 +758,9 @@ function toast(msg){
 function pushUndo(){
   state.undoStack.push(JSON.parse(JSON.stringify(state.points)));
   if(state.undoStack.length > 8) state.undoStack.shift();
+  state.redoStack = [];
   $('btnUndo').disabled = false;
+  $('btnRedo').disabled = true;
 }
 
 function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
@@ -739,6 +853,8 @@ function loadImageFromSource(src){
     // reset calibration/points for the new image
     resetCalibration();
     state.points = [];
+    state.ddscPoints = [];
+    state.ddscReady = false;
     state.undoStack = [];
     $('btnUndo').disabled = true;
 
@@ -825,6 +941,22 @@ function imgToScreen(ix, iy){
   return { x: ix*state.view.scale + state.view.offsetX, y: iy*state.view.scale + state.view.offsetY };
 }
 
+function updateLoupe(sx, sy, img){
+  if(!state.loupe.enabled || !state.img) { loupeEl.style.display='none'; return; }
+  const size=176, zoom=state.loupe.zoom, r=canvasWrap.getBoundingClientRect();
+  const left=clamp(sx+18, 8, r.width-size-8), top=clamp(sy+18, 8, r.height-size-8);
+  loupeEl.style.left=left+'px'; loupeEl.style.top=top+'px'; loupeEl.style.display='block';
+  const dpr=window.devicePixelRatio||1; loupeCanvas.width=size*dpr; loupeCanvas.height=size*dpr;
+  loupeCtx.setTransform(dpr,0,0,dpr,0,0); loupeCtx.clearRect(0,0,size,size);
+  const half=size/(2*zoom);
+  loupeCtx.imageSmoothingEnabled=false;
+  loupeCtx.drawImage(state.srcCanvas, img.x-half, img.y-half, half*2, half*2, 0, 0, size, size);
+  const lx=(p)=>({x:(p.px-(img.x-half))*zoom,y:(p.py-(img.y-half))*zoom});
+  state.points.forEach((pt,i)=>{ const p=lx(pt); if(p.x>-8&&p.x<size+8&&p.y>-8&&p.y<size+8){ loupeCtx.fillStyle=i===state.selectedIdx?'#F97362':'#5EEAD4'; loupeCtx.beginPath(); loupeCtx.arc(p.x,p.y,i===state.selectedIdx?4:3,0,Math.PI*2); loupeCtx.fill(); }});
+  CALIB_KEYS.forEach(k=>{const c=state.calib[k]; if(c.px!==null){const p=lx(c); if(p.x>-8&&p.x<size+8&&p.y>-8&&p.y<size+8){loupeCtx.fillStyle='#E8B34D';loupeCtx.fillRect(p.x-3,p.y-3,6,6);}}});
+  if(state.points.length>1){ loupeCtx.strokeStyle='#5EEAD4'; loupeCtx.lineWidth=1.5; loupeCtx.beginPath(); state.points.slice().sort((a,b)=>a.px-b.px).forEach((pt,i)=>{const p=lx(pt); if(i===0)loupeCtx.moveTo(p.x,p.y);else loupeCtx.lineTo(p.x,p.y);}); loupeCtx.stroke(); }
+}
+
 function zoomBy(factor, centerSx, centerSy){
   const r = canvasWrap.getBoundingClientRect();
   const cx = centerSx ?? r.width/2, cy = centerSy ?? r.height/2;
@@ -858,11 +990,43 @@ function renderAll(){
 
   ctx.imageSmoothingEnabled = state.view.scale < 1;
   const p0 = imgToScreen(0,0);
-  ctx.drawImage(state.srcCanvas, p0.x, p0.y, state.imgW*state.view.scale, state.imgH*state.view.scale);
+   if(state.viewMode !== 'dsc') ctx.drawImage(state.srcCanvas, p0.x, p0.y, state.imgW*state.view.scale, state.imgH*state.view.scale);
 
   drawAreaBounds();
   drawCalibPoints();
-  drawExtractedPoints();
+   if(state.viewMode !== 'original') drawExtractedPoints();
+   if(state.viewMode === 'overlay' || state.viewMode === 'difference' || state.viewMode === 'dsc' || state.analysisMode === 'ddsc') drawDigitizedCurve();
+   if(state.analysisMode === 'ddsc' && state.ddscReady) drawDerivativeCurve();
+}
+
+function drawDigitizedCurve(targetCtx=ctx, targetScale=state.view.scale, ox=state.view.offsetX, oy=state.view.offsetY){
+  if(state.points.length < 2) return;
+  targetCtx.save();
+  targetCtx.strokeStyle = state.viewMode === 'difference' ? '#F97362' : '#5EEAD4';
+  targetCtx.lineWidth = 2;
+  targetCtx.globalAlpha = .95;
+  targetCtx.beginPath();
+  state.points.slice().sort((a,b)=>a.px-b.px).forEach((pt,i)=>{
+    const x=pt.px*targetScale+ox, y=pt.py*targetScale+oy;
+    if(i===0) targetCtx.moveTo(x,y); else targetCtx.lineTo(x,y);
+  });
+  targetCtx.stroke(); targetCtx.restore();
+}
+
+function drawDerivativeCurve(){
+  if(state.ddscPoints.length<2 || !complete()) return;
+  const vals=state.ddscPoints.map(p=>p.dy).filter(v=>isFinite(v));
+  if(!vals.length) return;
+  const lo=Math.min(...vals), hi=Math.max(...vals), span=hi-lo||1;
+  ctx.save(); ctx.strokeStyle='#E8B34D'; ctx.lineWidth=1.7; ctx.globalAlpha=.9; ctx.beginPath();
+  state.ddscPoints.forEach((p,i)=>{
+    const px=dataToPx(p.x,p.y).px;
+    // Keep DDSC visible in the DSC coordinate frame while retaining its shape.
+    const py=(bboxFromCalib()?.yMin||0)+(1-(p.dy-lo)/span)*(bboxFromCalib()?.yMax-(bboxFromCalib()?.yMin||0));
+    const s=imgToScreen(px,py);
+    if(i===0)ctx.moveTo(s.x,s.y);else ctx.lineTo(s.x,s.y);
+  });
+  ctx.stroke(); ctx.restore();
 }
 
 function drawAreaBounds(){
@@ -1411,6 +1575,8 @@ function resamplePoints(){
     const p = complete() ? dataToPx(xv, ys[i]) : {px:0,py:0};
     return { px:p.px, py:p.py, x:xv, y:ys[i] };
   });
+   state.ddscPoints = computeDerivative(state.points).map((dy,i)=>({x:state.points[i].x,y:state.points[i].y,dy}));
+   state.ddscReady = true;
   state.selectedIdx = -1;
   renderAll(); renderTable();
   toast(targetN + ' 点に再サンプリングしました');
@@ -1467,6 +1633,59 @@ function renderTable(){
   });
 
   renderStats();
+   updateAnalysis();
+}
+
+function updateWorkflow(){
+  const completeCalib=complete(), hasPoints=state.points.length>0;
+  const current=!state.img?1:!completeCalib?2:!hasPoints?3:4;
+  document.querySelectorAll('.workflow-step').forEach(el=>{
+    const n=parseInt(el.dataset.step,10); el.classList.toggle('active',n===current); el.classList.toggle('done',n<current);
+  });
+}
+
+function updateAnalysis(){
+  updateWorkflow();
+  const warn=[];
+  if(!state.img) warn.push('⚠ 画像を読み込んでください');
+  else if(!complete()) warn.push('⚠ キャリブレーションが未完了です');
+  if(state.points.length){
+    const sorted=dedupeSorted(state.points), dir=$('selDirection')?.value||'up';
+    const peak=sorted.reduce((best,p)=>!best || (dir==='up'?p.y>best.y:p.y<best.y)?p:best,null);
+    $('metricPeak').textContent=peak?fmt(peak.x)+' °C':'—';
+    $('metricPeakY').textContent=peak?fmt(peak.y):'—';
+    $('metricPeakSource').textContent='Calculated';
+    const baseline=sorted[0].y, onset=peak?sorted.find(p=>Math.abs(p.y-baseline)>Math.abs(peak.y-baseline)*.1):null;
+    $('metricOnset').textContent=onset?fmt(onset.x)+' °C':'—';
+    let area=0; for(let i=1;i<sorted.length;i++) area+=(sorted[i].x-sorted[i-1].x)*(sorted[i].y+sorted[i-1].y)/2;
+    $('metricArea').textContent=isFinite(area)?fmt(Math.abs(area)):'—';
+    const density=sorted.length>40, score=Math.round((density?2:1)+(sorted.length>200?2:1)+(state.derivEnabled?1:0));
+    $('qualityScore').textContent=score+'/5'; $('qualityStars').textContent='★'.repeat(score)+'☆'.repeat(5-score);
+    if(!density) warn.push('⚠ 曲線の抽出点密度が低下しています');
+    if(state.analysisMode==='ddsc') warn.push('⚠ DDSCは再サンプリング・平滑化条件に依存します');
+    warn.push('⚠ Areaはベースライン設定に依存します');
+  } else {
+    $('metricPeak').textContent='—'; $('metricPeakY').textContent='—'; $('metricOnset').textContent='—'; $('metricArea').textContent='—';
+    $('metricPeakSource').textContent='未計算'; $('qualityScore').textContent='—'; $('qualityStars').textContent='☆☆☆☆☆';
+  }
+  $('warningList').innerHTML=warn.map(w=>'<div class="warning">'+w+'</div>').join('');
+  $('analysisSubtitle').textContent=state.analysisMode==='ddsc'?'d(Heat Flow) / dT':'Heat Flow vs Temperature';
+  updatePointDetail();
+}
+
+function updatePointDetail(){
+  const i=state.selectedIdx, p=state.points[i];
+  if(!p){ $('pointDetail').textContent='点を選択すると詳細を表示します。'; return; }
+  $('pointDetail').innerHTML='<b>Selected Point</b><br>Index '+(i+1)+'　X '+fmt(p.x)+'　Y '+fmt(p.y)+'<br>Pixel '+Math.round(p.px)+', '+Math.round(p.py)+
+    '<div class="nudge-grid"><button class="btn xs" data-nudge="left">←</button><button class="btn xs" data-nudge="up">↑</button><button class="btn xs" data-nudge="right">→</button><button class="btn xs" data-nudge="down">↓</button></div>';
+  $('pointDetail').querySelectorAll('[data-nudge]').forEach(b=>b.onclick=()=>nudgePoint(b.dataset.nudge,1));
+}
+
+function nudgePoint(dir, amount){
+  const p=state.points[state.selectedIdx]; if(!p) return;
+  pushUndo(); if(dir==='left')p.px-=amount;if(dir==='right')p.px+=amount;if(dir==='up')p.py-=amount;if(dir==='down')p.py+=amount;
+  p.px=clamp(p.px,0,state.imgW);p.py=clamp(p.py,0,state.imgH);const d=pxToData(p.px,p.py);p.x=d.x;p.y=d.y;
+  renderAll();renderTable();
 }
 
 function fmt(v){
@@ -1516,10 +1735,36 @@ $('btnToolAdd').addEventListener('click', ()=>{
   state.tool='add-point'; updateModeChip(); toast('画像をクリックして点を追加します');
 });
 
+$('btnLoupe').addEventListener('click', ()=>{
+  state.loupe.enabled=!state.loupe.enabled;
+  $('btnLoupe').classList.toggle('tool-active',state.loupe.enabled);
+  if(!state.loupe.enabled) loupeEl.style.display='none';
+});
+$('btnPan').addEventListener('click', ()=>{ state.tool='select'; updateModeChip(); toast('Space + ドラッグ、または中央ボタンでパン'); });
+$('btnCurveMode').addEventListener('click', ()=> $('btnPickColor').click());
+$('btnCanvasAdd').addEventListener('click', ()=> $('btnToolAdd').click());
+$('btnFine').addEventListener('click', ()=>{ state.tool='select'; updateModeChip(); toast('点を選択して矢印キーで微調整できます'); });
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{
+  state.viewMode=b.dataset.view; document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('active',x===b)); renderAll();
+}));
+$('tabDsc').addEventListener('click',()=>{
+  state.analysisMode='dsc'; $('tabDsc').classList.add('active'); $('tabDdsc').classList.remove('active');
+  state.viewMode='overlay'; document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view==='overlay'));
+  updateAnalysis(); renderAll();
+});
+$('tabDdsc').addEventListener('click',()=>{
+  if(!state.ddscReady){ toast('先に「再サンプリングを実行」してください'); return; }
+  state.analysisMode='ddsc'; $('tabDdsc').classList.add('active'); $('tabDsc').classList.remove('active');
+  state.viewMode='overlay'; document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view==='overlay'));
+  updateAnalysis(); renderAll();
+});
+$('tableToggle').addEventListener('click',()=>$('tableSection').classList.toggle('collapsed'));
+
 function updateModeChip(){
   const labels = {select:'選択', 'add-point':'点を追加', calib:'キャリブレーション: '+(state.calibTarget||''), 'color-pick':'色を取得'};
   $('modeChip').textContent = 'モード: ' + (labels[state.tool] || state.tool);
   renderCalibGrid();
+   updateWorkflow();
 }
 
 function findNearbyPointIdx(sx, sy, radiusPx){
@@ -1611,6 +1856,7 @@ stage.addEventListener('mousemove', (e)=>{
 
   if(!state.img) return;
   const img = screenToImg(sx,sy);
+   updateLoupe(sx,sy,img);
 
   if(isDraggingPoint && state.dragIdx >= 0){
     const cx = clamp(img.x, 0, state.imgW), cy = clamp(img.y, 0, state.imgH);
@@ -1644,24 +1890,50 @@ document.querySelectorAll('.panel-head').forEach(h=>{
   h.addEventListener('click', ()=> h.parentElement.classList.toggle('collapsed'));
 });
 
+document.addEventListener('keydown', e=>{
+  const active=document.activeElement===stage || document.activeElement===document.body;
+  if(e.ctrlKey && e.shiftKey && e.key.toLowerCase()==='z'){ e.preventDefault(); redoPoints(); return; }
+  if(e.ctrlKey && e.key.toLowerCase()==='z'){ e.preventDefault(); undoPoints(); return; }
+  if(!active) return;
+  if(e.key==='f'||e.key==='F'){fitToScreen();renderAll();return;}
+  if(e.key==='l'||e.key==='L'){ $('btnLoupe').click(); return; }
+  if(e.key==='a'||e.key==='A'){ $('btnToolAdd').click(); return; }
+  if(e.key==='Delete' && state.selectedIdx>=0){pushUndo();state.points.splice(state.selectedIdx,1);state.selectedIdx=-1;renderAll();renderTable();return;}
+  const dirs={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'};
+  if(dirs[e.key] && state.selectedIdx>=0){e.preventDefault();nudgePoint(dirs[e.key],e.ctrlKey?0.1:e.shiftKey?10:1);}
+});
+
 /* =========================================================================
    UNDO / RESET
    ========================================================================= */
 $('btnUndo').addEventListener('click', ()=>{
-  if(!state.undoStack.length) return;
-  state.points = state.undoStack.pop();
-  $('btnUndo').disabled = state.undoStack.length === 0;
-  state.selectedIdx = -1;
-  renderAll(); renderTable();
+   undoPoints();
 });
+$('btnRedo').addEventListener('click', redoPoints);
+function undoPoints(){
+  if(!state.undoStack.length) return;
+  state.redoStack.push(JSON.parse(JSON.stringify(state.points)));
+  state.points = state.undoStack.pop();
+  $('btnUndo').disabled=state.undoStack.length===0; $('btnRedo').disabled=false;
+  state.selectedIdx=-1;renderAll();renderTable();
+}
+function redoPoints(){
+  if(!state.redoStack.length) return;
+  state.undoStack.push(JSON.parse(JSON.stringify(state.points)));
+  state.points=state.redoStack.pop();
+  $('btnRedo').disabled=state.redoStack.length===0; $('btnUndo').disabled=false;
+  state.selectedIdx=-1;renderAll();renderTable();
+}
 
 $('btnReset').addEventListener('click', ()=>{
   if(!confirm('画像・キャリブレーション・抽出データをすべてリセットします。よろしいですか？')) return;
   state.img = null; state.srcCanvas=null; state.srcData=null;
-  state.points = []; state.undoStack=[];
+   state.points = []; state.ddscPoints=[]; state.ddscReady=false; state.undoStack=[];
+   state.redoStack=[];
   resetCalibration();
   emptyState.style.display='flex';
   $('btnUndo').disabled = true;
+   $('btnRedo').disabled = true;
   renderTable();
   ctx.clearRect(0,0,stage.width,stage.height);
 });
