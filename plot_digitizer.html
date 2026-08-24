@@ -82,6 +82,7 @@ button, input, select{ font-family:inherit; font-size:inherit; color:inherit; }
 .main{
   display:grid;
   grid-template-columns:296px 1fr 320px;
+  grid-template-rows:minmax(0, 1fr);
   min-height:0;
 }
 @media (max-width: 980px){
@@ -556,12 +557,20 @@ table.pts .del:hover{ color:var(--danger); }
             <select id="selSmooth">
               <option value="none">なし</option>
               <option value="movavg" selected>移動平均</option>
-              <option value="sg">Savitzky-Golay（2次）</option>
+              <option value="sg">Savitzky-Golay（曲線＋微分を同時最小二乗フィット）</option>
             </select>
           </div>
           <div class="col">
             <label class="field-label">窓サイズ（奇数）</label>
             <input type="number" id="numSmoothWindow" value="9" min="3" max="199" step="2">
+          </div>
+          <div class="col" id="rowSGOrder" style="display:none">
+            <label class="field-label">SG多項式次数</label>
+            <select id="selSGOrder">
+              <option value="2" selected>2次（推奨・端でも安定）</option>
+              <option value="3">3次（肩ピークの分離を重視）</option>
+              <option value="4">4次（要検証：過学習に注意）</option>
+            </select>
           </div>
           <button class="btn block" id="btnResample">再サンプリングを実行</button>
           <div class="checkbox-row">
@@ -1552,6 +1561,86 @@ function smoothSavitzkyGolay(ys, half){
   return out;
 }
 
+// Gaussian elimination with partial pivoting: solves A x = b for small
+// dense systems (here, the (p+1)x(p+1) normal-equations matrix of an SG fit).
+function solveLinearSystem(A, b){
+  const n = A.length;
+  const M = A.map((row,i)=>[...row, b[i]]);
+  for(let col=0; col<n; col++){
+    let piv = col;
+    for(let r=col+1; r<n; r++){ if(Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r; }
+    [M[col], M[piv]] = [M[piv], M[col]];
+    const d = M[col][col];
+    if(Math.abs(d) < 1e-12) continue; // singular fallback: leave row as-is
+    for(let c=col; c<=n; c++) M[col][c] /= d;
+    for(let r=0; r<n; r++){
+      if(r === col) continue;
+      const f = M[r][col];
+      if(f === 0) continue;
+      for(let c=col; c<=n; c++) M[r][c] -= f*M[col][c];
+    }
+  }
+  return M.map(row=>row[n]);
+}
+
+function factorial(k){ let r=1; for(let i=2;i<=k;i++) r*=i; return r; }
+
+// Savitzky-Golay convolution weights for the `derivOrder`-th derivative,
+// evaluated at index 0 of a window spanning relative offsets [winLo, winHi]
+// (winLo <= 0 <= winHi), fitting a degree-`polyorder` polynomial by
+// unweighted least squares. This is the general (non-closed-form) solver,
+// so it works for any window/order combination, including the shrunken,
+// asymmetric windows needed near the ends of the series.
+// Reference: Savitzky & Golay (1964); Gorry (1990) is the closed-form
+// special case for symmetric windows with polyorder 2 or 3.
+function sgCoeffs(winLo, winHi, polyorder, derivOrder){
+  const idx = []; for(let k=winLo; k<=winHi; k++) idx.push(k);
+  const p = polyorder;
+  const ATA = Array.from({length:p+1}, ()=>new Array(p+1).fill(0));
+  for(let r=0;r<=p;r++){
+    for(let c=0;c<=p;c++){
+      let s=0; for(const k of idx) s += Math.pow(k,r)*Math.pow(k,c);
+      ATA[r][c] = s;
+    }
+  }
+  const unit = new Array(p+1).fill(0); unit[derivOrder] = 1;
+  const e = solveLinearSystem(ATA, unit); // e = (AᵀA)⁻¹ · unit(derivOrder)
+  const fact = factorial(derivOrder);
+  return idx.map(k=>{
+    let s=0; for(let c=0;c<=p;c++) s += e[c]*Math.pow(k,c);
+    return fact*s;
+  });
+}
+
+// Single-step Savitzky-Golay differentiation: fits a local polynomial to
+// the RAW (unsmoothed) resampled series and reads off its analytic slope,
+// so smoothing and differentiation happen in one least-squares operation
+// rather than smoothing first and then taking a central difference
+// afterwards. This minimizes the derivative's noise amplification for a
+// given window, which is the reason SG is the standard choice for dDSC.
+// ys must be sampled on a UNIFORM grid with spacing dx (as produced by
+// resamplePoints' equal-interval resampling). Windows shrink symmetrically
+// near the array ends and the polynomial order is capped so the fit never
+// becomes under-determined; results are memoized per (window, order) shape
+// since most interior points share the same full window.
+function computeDerivativeSG(ys, dx, half, polyorder){
+  const n = ys.length;
+  const out = new Array(n);
+  const cache = new Map();
+  for(let i=0;i<n;i++){
+    const winLo = -Math.min(half, i);
+    const winHi = Math.min(half, n-1-i);
+    const order = Math.max(1, Math.min(polyorder, winHi - winLo));
+    const key = winLo+'|'+winHi+'|'+order;
+    let coeffs = cache.get(key);
+    if(!coeffs){ coeffs = sgCoeffs(winLo, winHi, order, 1); cache.set(key, coeffs); }
+    let s=0;
+    for(let k=winLo; k<=winHi; k++) s += coeffs[k-winLo]*ys[i+k];
+    out[i] = s/dx; // chain rule: d/d(index) -> d/dx
+  }
+  return out;
+}
+
 function resamplePoints(){
   if(state.points.length < 3){ toast('再サンプリングには3点以上のデータが必要です'); return; }
   const targetN = clamp(parseInt($('numResampleCount').value,10) || 1000, 10, 20000);
@@ -1565,23 +1654,50 @@ function resamplePoints(){
   const x0 = base[0].x, x1 = base[base.length-1].x;
   const xs = [];
   for(let i=0;i<targetN;i++){ xs.push(x0 + (x1-x0)*i/(targetN-1)); }
-  let ys = xs.map(interp);
+  const dx = (x1 - x0) / (targetN - 1);
+  const rawYs = xs.map(interp);
 
-  if(method === 'movavg') ys = smoothMovingAverage(ys, half);
-  else if(method === 'sg') ys = smoothSavitzkyGolay(ys, half);
+  let displayYs = rawYs;   // curve shown / exported as the DSC trace
+  let dyValues;            // dy/dx for the derivative trace
+
+  if(method === 'movavg'){
+    // smooth-then-central-difference: adequate for the trace itself, but
+    // the derivative still amplifies whatever noise survives the average.
+    displayYs = smoothMovingAverage(rawYs, half);
+    dyValues = computeDerivative(xs.map((xv,i)=>({x:xv,y:displayYs[i]})));
+  } else if(method === 'sg'){
+    const polyorder = clamp(parseInt($('selSGOrder').value,10) || 2, 2, 4);
+    // Two SG passes with the same window/order: one fit for the smoothed
+    // curve (derivOrder=0), one for its analytic slope (derivOrder=1).
+    // Doing this on rawYs directly (not on a pre-smoothed series) is what
+    // makes it "single-step" SG differentiation rather than smooth+diff.
+    displayYs = rawYs.map((_,i)=>{
+      const winLo = -Math.min(half,i), winHi = Math.min(half, rawYs.length-1-i);
+      const order = Math.max(1, Math.min(polyorder, winHi-winLo));
+      const c = sgCoeffs(winLo, winHi, order, 0);
+      let s=0; for(let k=winLo;k<=winHi;k++) s += c[k-winLo]*rawYs[i+k];
+      return s;
+    });
+    dyValues = computeDerivativeSG(rawYs, dx, half, polyorder);
+  } else {
+    dyValues = computeDerivative(xs.map((xv,i)=>({x:xv,y:rawYs[i]})));
+  }
 
   pushUndo();
   state.points = xs.map((xv,i)=>{
-    const p = complete() ? dataToPx(xv, ys[i]) : {px:0,py:0};
-    return { px:p.px, py:p.py, x:xv, y:ys[i] };
+    const p = complete() ? dataToPx(xv, displayYs[i]) : {px:0,py:0};
+    return { px:p.px, py:p.py, x:xv, y:displayYs[i] };
   });
-   state.ddscPoints = computeDerivative(state.points).map((dy,i)=>({x:state.points[i].x,y:state.points[i].y,dy}));
-   state.ddscReady = true;
+  state.ddscPoints = dyValues.map((dy,i)=>({x:xs[i], y:displayYs[i], dy}));
+  state.ddscReady = true;
   state.selectedIdx = -1;
   renderAll(); renderTable();
   toast(targetN + ' 点に再サンプリングしました');
 }
 $('btnResample').addEventListener('click', resamplePoints);
+$('selSmooth').addEventListener('change', () => {
+  $('rowSGOrder').style.display = $('selSmooth').value === 'sg' ? '' : 'none';
+});
 
 // central difference derivative (handles non-uniform spacing at the ends).
 function computeDerivative(sortedPts){
@@ -1944,7 +2060,17 @@ $('btnReset').addEventListener('click', ()=>{
 function exportRows(){
   const sorted = dedupeSorted(state.points);
   const withDeriv = $('chkDerivExport').checked;
-  const derivs = withDeriv ? computeDerivative(sorted) : null;
+  let derivs = null;
+  if(withDeriv){
+    // Prefer the derivative actually computed at resample time (this is
+    // what makes the exported dy/dx match an SG choice rather than
+    // silently reverting to a central difference on the smoothed curve).
+    if(state.ddscReady && state.ddscPoints.length === state.points.length){
+      derivs = state.ddscPoints.map(p=>p.dy);
+    } else {
+      derivs = computeDerivative(sorted); // no resample yet: best available fallback
+    }
+  }
   return { sorted, derivs, withDeriv };
 }
 
