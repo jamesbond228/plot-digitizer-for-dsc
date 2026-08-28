@@ -6,7 +6,7 @@
 
 アプリケーションは単一HTMLファイルで構成されており、基本的な画像処理・データ抽出はブラウザ内のJavaScriptで実行されます。
 
-> **対象ファイル:** `plot_digitizer_r3.html`
+> **対象ファイル:** `index.html`
 
 ---
 
@@ -119,14 +119,14 @@ OCRを使用しない場合でも、HTML内の外部リソース参照を完全�
 インストールやサーバー起動は必要ありません。
 
 ```text
-plot_digitizer_r3.html
+index.html
 ```
 
 をブラウザで開いてください。
 
 Windowsの場合：
 
-1. `plot_digitizer_r3.html` を右クリック
+1. `index.html` を右クリック
 2. 「プログラムから開く」
 3. Chrome / Edgeなどを選択
 
