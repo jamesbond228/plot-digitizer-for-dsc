@@ -423,6 +423,11 @@ table.pts .del:hover{ color:var(--danger); }
 .nudge-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin-top:8px; }
 .nudge-grid .btn{ justify-content:center; padding:4px; }
 @media (max-width:1100px){ .workflow{ margin-left:0; gap:2px; } .workflow-step{ padding:4px; } .workflow-arrow{ display:none; } }
+.stepper{ display:flex; align-items:center; gap:6px; }
+.stepper input[type=range]{ flex:1; }
+.stepper .btn.xs{ padding:3px 8px; }
+.match-count{ font-size:10px; color:var(--muted-2); font-family:var(--mono); min-height:13px; }
+.match-count b{ color:var(--accent); }
 </style>
 </head>
 <body>
@@ -511,11 +516,17 @@ table.pts .del:hover{ color:var(--danger); }
               <div class="swatch" id="colorSwatch"></div>
               <button class="btn xs" id="btnPickColor" style="flex:1">グラフ上で色を取得</button>
             </div>
+            <p class="hint" id="autoToleranceHint">色を取得すると、その付近の色のばらつきと背景色との差から許容差・線幅の初期値を自動推定します（クリック後に微調整可）。</p>
           </div>
 
           <div class="col">
             <div class="range-label"><span>色の許容差 (tolerance)</span><span id="tolVal">32</span></div>
-            <input type="range" id="rngTol" min="1" max="120" value="32">
+            <div class="stepper">
+              <button class="btn xs" id="btnTolMinus" title="-1（Shiftで-5）">－</button>
+              <input type="range" id="rngTol" min="1" max="120" value="32">
+              <button class="btn xs" id="btnTolPlus" title="+1（Shiftで+5）">＋</button>
+            </div>
+            <div class="match-count" id="matchCount"></div>
           </div>
 
           <div class="row" style="gap:10px;">
@@ -620,6 +631,7 @@ table.pts .del:hover{ color:var(--danger); }
         <div class="sep"></div>
         <span class="legend-mini"><span class="dot" style="background:var(--accent)"></span>抽出点</span>
         <span class="legend-mini"><span class="dot" style="background:var(--amber)"></span>キャリブレーション点</span>
+        <span class="legend-mini"><span class="dot" style="background:#FF5EDB"></span>許容差プレビュー</span>
         <div class="sep"></div>
         <span class="chip" id="modeChip">モード: 選択</span>
       </div>
@@ -745,6 +757,9 @@ const state = {
   viewMode: 'original',
   analysisMode: 'dsc',
   loupe: {enabled:true, zoom:8},
+
+  previewPoints: [],      // native-px {px,py} preview of what "データを抽出" would currently capture
+  previewEstimate: 0,     // extrapolated total match count (when columns are subsampled for speed)
 };
 
 const CALIB_KEYS = ['X1','X2','Y1','Y2'];
@@ -783,6 +798,16 @@ function pushUndo(){
 }
 
 function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+
+// debounce: delays invoking fn until `wait` ms after the last call, so a
+// fast-moving slider doesn't trigger a full-image rescan on every tick.
+function debounce(fn, wait){
+  let t = null;
+  return function(...args){
+    clearTimeout(t);
+    t = setTimeout(()=> fn.apply(this,args), wait);
+  };
+}
 
 /* =========================================================================
    CALIBRATION MATH
@@ -875,6 +900,8 @@ function loadImageFromSource(src){
     state.ddscPoints = [];
     state.ddscReady = false;
     state.undoStack = [];
+    state.previewPoints = [];
+    state.previewEstimate = 0;
     $('btnUndo').disabled = true;
 
     emptyState.style.display = 'none';
@@ -1012,6 +1039,7 @@ function renderAll(){
    if(state.viewMode !== 'dsc') ctx.drawImage(state.srcCanvas, p0.x, p0.y, state.imgW*state.view.scale, state.imgH*state.view.scale);
 
   drawAreaBounds();
+  drawTolerancePreview();
   drawCalibPoints();
    if(state.viewMode !== 'original') drawExtractedPoints();
    if(state.viewMode === 'overlay' || state.viewMode === 'difference' || state.viewMode === 'dsc' || state.analysisMode === 'ddsc') drawDigitizedCurve();
@@ -1030,6 +1058,22 @@ function drawDigitizedCurve(targetCtx=ctx, targetScale=state.view.scale, ox=stat
     if(i===0) targetCtx.moveTo(x,y); else targetCtx.lineTo(x,y);
   });
   targetCtx.stroke(); targetCtx.restore();
+}
+
+// Renders the current color/tolerance/width filter's matches (computed by
+// updateTolerancePreview, at native resolution, before any extraction is
+// run) as small magenta dots, so the settings can be judged visually
+// instead of by trial-and-error full extractions.
+function drawTolerancePreview(){
+  if(!state.previewPoints.length || state.points.length) return; // hide once real points exist
+  ctx.save();
+  ctx.fillStyle = '#FF5EDB';
+  ctx.globalAlpha = 0.55;
+  state.previewPoints.forEach(p=>{
+    const s = imgToScreen(p.px, p.py);
+    ctx.fillRect(s.x-1, s.y-1, 2, 2);
+  });
+  ctx.restore();
 }
 
 function drawDerivativeCurve(){
@@ -1111,6 +1155,165 @@ function colorDist(a,b){
   const dr=a.r-b.r, dg=a.g-b.g, db=a.b-b.b;
   return Math.sqrt(dr*dr+dg*dg+db*db);
 }
+
+/* =========================================================================
+   AUTO TOLERANCE / WIDTH ESTIMATION
+   (runs right after a color is picked, before the user fine-tunes)
+   ========================================================================= */
+
+// Samples a square patch of native pixels centered on (cx,cy) and returns
+// their colorDist to `target`, sorted ascending.
+function sampleDistancesInPatch(cx, cy, radius, target){
+  const out = [];
+  const x0 = clamp(Math.round(cx-radius),0,state.imgW-1), x1 = clamp(Math.round(cx+radius),0,state.imgW-1);
+  const y0 = clamp(Math.round(cy-radius),0,state.imgH-1), y1 = clamp(Math.round(cy+radius),0,state.imgH-1);
+  for(let y=y0;y<=y1;y++){
+    for(let x=x0;x<=x1;x++){
+      out.push(colorDist(samplePixel(x,y), target));
+    }
+  }
+  out.sort((a,b)=>a-b);
+  return out;
+}
+
+// Simple 1-D Otsu-style threshold: given sorted distances from a patch that
+// mixes "on the line" pixels (small distance to target) and "background"
+// pixels (large distance), finds the split point that best separates the
+// two groups by maximizing inter-class variance. This gives a
+// image-specific tolerance rather than a fixed guess, since anti-aliasing
+// and background noise vary a lot between exported charts and photos.
+function otsuThreshold(distances){
+  if(distances.length < 4) return null;
+  const lo = distances[0], hi = distances[distances.length-1];
+  if(hi - lo < 1e-6) return null;
+  const bins = 64;
+  const hist = new Array(bins).fill(0);
+  const binW = (hi-lo)/bins;
+  distances.forEach(d=> hist[clamp(Math.floor((d-lo)/binW),0,bins-1)]++);
+  const total = distances.length;
+  let sumAll = 0; hist.forEach((c,i)=> sumAll += i*c);
+  let sumB=0, wB=0, best=-1, bestVar=-1;
+  for(let i=0;i<bins;i++){
+    wB += hist[i]; if(wB===0) continue;
+    const wF = total-wB; if(wF===0) break;
+    sumB += i*hist[i];
+    const mB = sumB/wB, mF=(sumAll-sumB)/wF;
+    const between = wB*wF*(mB-mF)*(mB-mF);
+    if(between > bestVar){ bestVar = between; best = i; }
+  }
+  if(best < 0) return null;
+  return lo + (best+0.5)*binW;
+}
+
+// Estimates a good starting tolerance and line-width range from the local
+// neighborhood of a just-picked point, instead of leaving the fixed
+// default (32 / 1-6px) for every image. Two patches are sampled: a small
+// one right on the line (captures the line's own anti-aliasing spread)
+// and a larger one that also reaches into the background (captures the
+// contrast against the background). Falls back to the previous manual
+// values if the image doesn't give a clear separation (e.g. a picked
+// point that isn't actually on a distinct line).
+function estimateToleranceAndWidth(px, py, target){
+  const nearDist = sampleDistancesInPatch(px, py, 2, target);      // ~5x5, mostly "on line"
+  const wideDist  = sampleDistancesInPatch(px, py, 14, target);    // ~29x29, line + background
+  const onLineP90 = nearDist.length ? nearDist[Math.floor(nearDist.length*0.9)] : 0;
+  const otsu = otsuThreshold(wideDist);
+  // tolerance sits between "how much the line itself varies" and "where
+  // background starts" — otsu already approximates that split; blend it
+  // slightly toward the line-side spread so we don't bleed into background.
+  let tol = otsu !== null ? Math.round((otsu*0.7 + onLineP90*0.3)) : Math.round(onLineP90*2.5);
+  tol = clamp(tol, 6, 90);
+
+  // width: scan vertically and horizontally through the click point using
+  // the newly estimated tolerance, and use whichever run is shorter (the
+  // direction perpendicular to the line is the meaningful "width").
+  const vertRun = measureRun(px, py, 0, 1, tol, target);
+  const horizRun = measureRun(px, py, 1, 0, tol, target);
+  const runLen = Math.max(1, Math.min(vertRun, horizRun));
+  const widthMin = Math.max(1, runLen - 2);
+  const widthMax = runLen + 4;
+
+  return { tolerance: tol, widthMin, widthMax };
+}
+
+// walks outward from (px,py) in native pixels along direction (dx,dy) and
+// its opposite, counting contiguous pixels within `tol` of `target`.
+function measureRun(px, py, dx, dy, tol, target){
+  let n = 1;
+  for(const sign of [1,-1]){
+    let x = px, y = py;
+    for(let step=1; step<=200; step++){
+      x = px + dx*sign*step; y = py + dy*sign*step;
+      if(x<0||x>=state.imgW||y<0||y>=state.imgH) break;
+      if(colorDist(samplePixel(x,y), target) > tol) break;
+      n++;
+    }
+  }
+  return n;
+}
+
+/* =========================================================================
+   TOLERANCE PREVIEW (live, low-cost estimate of what extraction would
+   capture at the current color/tolerance/width settings)
+   ========================================================================= */
+
+// Scans the calibration bbox (native resolution, no upsampling) using the
+// exact same run-detection rule as extractPoints, but subsamples columns
+// for large areas and caps the number of preview dots, since this runs on
+// every slider tick rather than once on demand. `estimate` extrapolates
+// the subsampled count back up to the full width for the on-screen number.
+function scanForPreview(){
+  const bb = bboxFromCalib();
+  if(!state.img || !bb) return { points: [], estimate: 0 };
+
+  const xMin = Math.max(0, Math.floor(bb.xMin));
+  const xMax = Math.min(state.imgW-1, Math.ceil(bb.xMax));
+  const yMin = Math.max(0, Math.floor(bb.yMin));
+  const yMax = Math.min(state.imgH-1, Math.ceil(bb.yMax));
+  if(xMax <= xMin || yMax <= yMin) return { points: [], estimate: 0 };
+
+  const target = state.color, tol = state.tolerance;
+  const wMin = state.widthMin, wMax = state.widthMax;
+
+  const fullWidth = xMax - xMin + 1;
+  const MAX_COLS = 500; // cap scanned columns so the slider stays responsive
+  const stride = Math.max(1, Math.ceil(fullWidth / MAX_COLS));
+
+  const pts = [];
+  let matchedCols = 0, scannedCols = 0;
+  for(let x=xMin; x<=xMax; x+=stride){
+    scannedCols++;
+    let curStart = -1, runs = [];
+    for(let y=yMin; y<=yMax+1; y++){
+      const isMatch = (y<=yMax) && colorDist(samplePixel(x,y), target) <= tol;
+      if(isMatch && curStart===-1) curStart = y;
+      else if(!isMatch && curStart!==-1){ runs.push([curStart,y-1]); curStart=-1; }
+    }
+    let colMatched = false;
+    runs.forEach(r=>{
+      const h = r[1]-r[0]+1;
+      if(h>=wMin && h<=wMax){
+        colMatched = true;
+        if(pts.length < 4000) pts.push({px:x, py:(r[0]+r[1])/2});
+      }
+    });
+    if(colMatched) matchedCols++;
+  }
+  const estimate = scannedCols ? Math.round(matchedCols * (fullWidth/scannedCols)) : 0;
+  return { points: pts, estimate };
+}
+
+function updateTolerancePreviewNow(){
+  if(!state.img){ state.previewPoints=[]; state.previewEstimate=0; $('matchCount').textContent=''; renderAll(); return; }
+  const { points, estimate } = scanForPreview();
+  state.previewPoints = points;
+  state.previewEstimate = estimate;
+  $('matchCount').textContent = bboxFromCalib()
+    ? '推定抽出点数（1x基準） ≈ ' + estimate.toLocaleString() + ' 点'
+    : 'キャリブレーション点を2つ以上置くとプレビューされます';
+  renderAll();
+}
+const updateTolerancePreview = debounce(updateTolerancePreviewNow, 150);
 
 /* =========================================================================
    CALIBRATION UI
@@ -1216,6 +1419,7 @@ $('btnAutoDetect').addEventListener('click', ()=>{
   }
   renderCalibGrid();
   renderAll();
+  updateTolerancePreview();
   toast('プロット領域の候補を検出しました。各点の数値を入力してください。');
 });
 
@@ -1344,12 +1548,27 @@ function refreshSwatch(){
 }
 refreshSwatch();
 
-$('rngTol').addEventListener('input', e=>{ state.tolerance = parseInt(e.target.value,10); $('tolVal').textContent = state.tolerance; });
-$('numWidthMin').addEventListener('input', e=>{ state.widthMin = parseFloat(e.target.value)||1; });
-$('numWidthMax').addEventListener('input', e=>{ state.widthMax = parseFloat(e.target.value)||1; });
+function applyToleranceToUI(){
+  $('rngTol').value = state.tolerance;
+  $('tolVal').textContent = state.tolerance;
+}
+
+$('rngTol').addEventListener('input', e=>{ state.tolerance = parseInt(e.target.value,10); $('tolVal').textContent = state.tolerance; updateTolerancePreview(); });
+$('numWidthMin').addEventListener('input', e=>{ state.widthMin = parseFloat(e.target.value)||1; updateTolerancePreview(); });
+$('numWidthMax').addEventListener('input', e=>{ state.widthMax = parseFloat(e.target.value)||1; updateTolerancePreview(); });
 $('selUpsample').addEventListener('change', e=>{ state.upsample = parseInt(e.target.value,10); });
 $('chkDeriv').addEventListener('change', e=>{ state.derivEnabled = e.target.checked; $('derivWrap').style.opacity = e.target.checked?1:0.35; });
 $('rngDeriv').addEventListener('input', e=>{ state.derivThreshold = parseInt(e.target.value,10)/10; $('derivVal').textContent = state.derivThreshold.toFixed(1); });
+
+// fine-adjustment steppers beside the tolerance slider: ±1 per click,
+// ±5 with Shift held, for adjustments finer than dragging the slider allows.
+function stepTolerance(delta){
+  state.tolerance = clamp(state.tolerance + delta, parseInt($('rngTol').min,10), parseInt($('rngTol').max,10));
+  applyToleranceToUI();
+  updateTolerancePreview();
+}
+$('btnTolMinus').addEventListener('click', (e)=> stepTolerance(e.shiftKey ? -5 : -1));
+$('btnTolPlus').addEventListener('click', (e)=> stepTolerance(e.shiftKey ? 5 : 1));
 
 /* =========================================================================
    EXTRACTION ALGORITHM
@@ -1451,6 +1670,7 @@ function extractPoints(){
 
   state.points = pts;
   state.selectedIdx = -1;
+  state.previewPoints = []; // real extraction supersedes the preview overlay
   renderAll();
   renderTable();
   toast(pts.length + ' 点を抽出しました');
@@ -1930,6 +2150,7 @@ stage.addEventListener('mousedown', (e)=>{
     setCalibPixel(key, img.x, img.y);
     state.tool = 'select'; state.calibTarget = null; state.calibSync = null;
     renderCalibGrid(); updateModeChip(); renderAll();
+    updateTolerancePreview(); // bbox just changed
     // auto-read the nearest tick label right after the point is placed
     autoOcrForCalibPoint(key, img.x, img.y);
     if(syncKeys){
@@ -1940,8 +2161,16 @@ stage.addEventListener('mousedown', (e)=>{
   if(state.tool === 'color-pick'){
     state.color = samplePixel(img.x, img.y);
     refreshSwatch();
+    const est = estimateToleranceAndWidth(img.x, img.y, state.color);
+    state.tolerance = est.tolerance;
+    state.widthMin = est.widthMin;
+    state.widthMax = est.widthMax;
+    applyToleranceToUI();
+    $('numWidthMin').value = est.widthMin;
+    $('numWidthMax').value = est.widthMax;
     state.tool = 'select'; updateModeChip();
-    toast('色を取得しました: rgb('+state.color.r+','+state.color.g+','+state.color.b+')');
+    updateTolerancePreview();
+    toast('色を取得: rgb('+state.color.r+','+state.color.g+','+state.color.b+') / 許容差 '+est.tolerance+' ・ 線幅 '+est.widthMin+'–'+est.widthMax+' を自動設定（微調整可）');
     return;
   }
   if(state.tool === 'add-point'){
@@ -2055,11 +2284,12 @@ $('btnReset').addEventListener('click', ()=>{
   if(!confirm('画像・キャリブレーション・抽出データをすべてリセットします。よろしいですか？')) return;
   state.img = null; state.srcCanvas=null; state.srcData=null;
    state.points = []; state.ddscPoints=[]; state.ddscReady=false; state.undoStack=[];
-   state.redoStack=[];
+   state.redoStack=[]; state.previewPoints=[]; state.previewEstimate=0;
   resetCalibration();
   emptyState.style.display='flex';
   $('btnUndo').disabled = true;
    $('btnRedo').disabled = true;
+  $('matchCount').textContent = '';
   renderTable();
   ctx.clearRect(0,0,stage.width,stage.height);
 });
