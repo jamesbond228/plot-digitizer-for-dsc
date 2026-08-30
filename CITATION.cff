@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+
+message: "If you use DSC Plot Digitizer in your research, please cite it as below."
+
+title: "DSC Plot Digitizer"
+
+type: software
+
+authors:
+  - family-names: "K"
+    given-names: "Kazuomi"
+
+version: "1.0.0"
+
+date-released: "2026-08-30"
+
+repository-code: "https://github.com/jamesbond228/dsc-plot-digitizer"
+
+license: "MIT"
+
+keywords:
+  - DSC
+  - Differential Scanning Calorimetry
+  - thermal analysis
+  - plot digitization
+  - graph digitizer
+  - data extraction
