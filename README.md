@@ -28,7 +28,6 @@ DSC Plot Digitizer (Version 1.0.0).
 Zenodo.
 https://doi.org/10.5281/zenodo.22168039
 
-DOI: 10.5281/zenodo.22168039
 
 特定のバージョンを使用した場合は、使用したバージョンのDOIを引用してください。
 
