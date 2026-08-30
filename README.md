@@ -1,4 +1,6 @@
 # DSC Plot Digitizer
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22168039.svg)](https://doi.org/10.5281/zenodo.22168039)
 
 グラフ画像から曲線・散布点を抽出し、数値データとしてCSV化するブラウザ完結型の Plot Digitizer です。
 
