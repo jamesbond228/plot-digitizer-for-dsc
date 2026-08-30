@@ -10,9 +10,7 @@
 
 > **対象ファイル:** `index.html`
 
-Try Online
 ブラウザからインストールせずに利用できます。
-
 Launch DSC Plot Digitizer
 https://dsc-plot-digitizer.vercel.app/
 
