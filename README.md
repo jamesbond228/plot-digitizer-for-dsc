@@ -2,12 +2,39 @@
 
 グラフ画像から曲線・散布点を抽出し、数値データとしてCSV化するブラウザ完結型の Plot Digitizer です。
 
-主として **DSC（示差走査熱量測定）チャート**のデジタイズを想定しています。画像上の曲線を色ベースで自動抽出し、軸のキャリブレーションによってピクセル座標を実測値へ変換します。さらに、抽出点の再サンプリング・平滑化・数値微分を行い、DSC曲線とその微分曲線（dDSC/DDSC）の解析に利用できます。
+主として **DSC（示差走査熱量測定）チャート**のデジタイズを想定しています。画像上の曲線を色ベースで自動抽出し、軸のキャリブレーションによってピクセル座標を実測値へ変換します。さらに、抽出点の再サンプリング・平滑化・数値微分を行い、DSC曲線とその微分曲線（DDSC）の解析に利用できます。
 
 アプリケーションは単一HTMLファイルで構成されており、基本的な画像処理・データ抽出はブラウザ内のJavaScriptで実行されます。
 
 > **対象ファイル:** `index.html`
 
+Try Online
+ブラウザからインストールせずに利用できます。
+
+Launch DSC Plot Digitizer
+https://dsc-plot-digitizer.vercel.app/
+
+Citation
+
+DSC Plot Digitizerを論文、学会発表、学位論文、技術報告書などの研究成果で使用した場合は、本ソフトウェアを引用してください。
+
+GitHubの "Cite this repository" から引用情報を取得できます。
+
+Recommended citation
+K. Kajyama. (2026).
+DSC Plot Digitizer (Version 1.0.0).
+Zenodo.
+https://doi.org/10.5281/zenodo.22168039
+
+DOI: 10.5281/zenodo.22168039
+
+特定のバージョンを使用した場合は、使用したバージョンのDOIを引用してください。
+
+License
+
+DSC Plot Digitizer is released under the MIT License.
+
+See LICENSE for the full license text.
 ---
 
 ## 1. 概要
