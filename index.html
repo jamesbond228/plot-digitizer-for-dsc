@@ -505,6 +505,34 @@ table.pts .del:hover{ color:var(--danger); }
         </div>
       </div>
 
+      <!-- 2b. Calibration error debug -->
+      <div class="panel collapsed" data-panel="calib-debug">
+        <div class="panel-head"><span class="num">02b</span><h2>キャリブレーション逆変換誤差</h2><span class="chev">▾</span></div>
+        <div class="panel-body">
+          <div class="checkbox-row">
+            <input type="checkbox" id="chkShowCalibError">
+            <label for="chkShowCalibError">逆変換誤差を可視化</label>
+          </div>
+          <p class="hint">dataToPx() は X1/Y1 を共通原点とした近似逆変換を使用します。非直交座標では誤差が生じます。既知のデータ値を入力し、画像上の期待位置と逆変換位置のズレを確認できます。</p>
+
+          <div class="calib-grid" id="calibErrorGrid"></div>
+
+          <div class="row" style="gap:8px; margin-top:8px;">
+            <div class="col" style="flex:1;">
+              <label class="field-label">テストX値</label>
+              <input type="number" id="numTestX" step="any" placeholder="例: 200">
+            </div>
+            <div class="col" style="flex:1;">
+              <label class="field-label">テストY値</label>
+              <input type="number" id="numTestY" step="any" placeholder="例: 10">
+            </div>
+          </div>
+          <button class="btn xs" id="btnAddTestPoint">テスト点を追加</button>
+
+          <div id="calibErrorList" style="margin-top:10px; max-height:200px; overflow-y:auto;"></div>
+        </div>
+      </div>
+
       <!-- 3. Extraction settings -->
       <div class="panel" data-panel="extract">
         <div class="panel-head"><span class="num">03</span><h2>抽出設定</h2><span class="chev">▾</span></div>
@@ -760,6 +788,12 @@ const state = {
 
   previewPoints: [],      // native-px {px,py} preview of what "データを抽出" would currently capture
   previewEstimate: 0,     // extrapolated total match count (when columns are subsampled for speed)
+
+  // Calibration error debug
+  calibError: {           // stores user-added test points for error visualization
+    show: false,          // toggle visibility
+    testPoints: []        // {x, y, expectedPx, expectedPy, actualPx, actualPy, errorPx}
+  },
 };
 
 const CALIB_KEYS = ['X1','X2','Y1','Y2'];
@@ -862,6 +896,75 @@ function dataToPx(xv, yv){
   const vY = {dx:c.Y2.px-c.Y1.px, dy:c.Y2.py-c.Y1.py};
   const ox = c.X1.px, oy = c.X1.py;
   return { px: ox + tX*vX.dx + tY*vY.dx, py: oy + tX*vX.dy + tY*vY.dy };
+}
+
+// True inverse using forward projection (solve for px,py such that pxToData(px,py) = (xv,yv))
+// Uses Newton's method since pxToData is a rational function.
+// This is the mathematically correct inverse for the forward projection model.
+function dataToPxExact(xv, yv, maxIter=20, tol=1e-6){
+  const c = state.calib;
+  if(!complete()) return {px:null, py:null};
+  
+  // Initial guess: use the approximate dataToPx
+  let px = dataToPx(xv, yv).px;
+  let py = dataToPx(xv, yv).py;
+  
+  // If calibration is orthogonal (vX · vY ≈ 0), approximate is exact
+  const vX = {dx:c.X2.px-c.X1.px, dy:c.X2.py-c.X1.py};
+  const vY = {dx:c.Y2.px-c.Y1.px, dy:c.Y2.py-c.Y1.py};
+  const dot = vX.dx*vY.dx + vX.dy*vY.dy;
+  const lenX2 = vX.dx*vX.dx + vX.dy*vX.dy;
+  const lenY2 = vY.dx*vY.dx + vY.dy*vY.dy;
+  const cosTheta = Math.abs(dot) / Math.sqrt(lenX2 * lenY2);
+  
+  if(cosTheta < 1e-3) return {px, py}; // effectively orthogonal
+  
+  // Newton's method: solve f(px,py) = pxToData(px,py) - (xv,yv) = 0
+  for(let iter=0; iter<maxIter; iter++){
+    const d = pxToData(px, py);
+    const fx = d.x - xv;
+    const fy = d.y - yv;
+    
+    if(Math.abs(fx) < tol && Math.abs(fy) < tol) break;
+    
+    // Compute Jacobian numerically
+    const eps = 1e-4;
+    const dpx = pxToData(px+eps, py);
+    const dpy = pxToData(px, py+eps);
+    
+    const J = [
+      [(dpx.x - d.x)/eps, (dpy.x - d.x)/eps],
+      [(dpx.y - d.y)/eps, (dpy.y - d.y)/eps]
+    ];
+    
+    // Solve J * delta = -f
+    const det = J[0][0]*J[1][1] - J[0][1]*J[1][0];
+    if(Math.abs(det) < 1e-12) break;
+    
+    const deltaX = (-fx*J[1][1] + fy*J[0][1]) / det;
+    const deltaY = ( fx*J[1][0] - fy*J[0][0]) / det;
+    
+    px += deltaX;
+    py += deltaY;
+  }
+  
+  return {px, py};
+}
+
+function computeCalibError(xv, yv){
+  if(!complete()) return null;
+  const approx = dataToPx(xv, yv);
+  const exact = dataToPxExact(xv, yv);
+  const dx = approx.px - exact.px;
+  const dy = approx.py - exact.py;
+  const result = {
+    x: xv, y: yv,
+    expectedPx: exact.px, expectedPy: exact.py,
+    actualPx: approx.px, actualPy: approx.py,
+    errorPx: dx, errorPy: dy,
+    errorMag: Math.hypot(dx, dy)
+  };
+  return result;
 }
 
 function complete(){
@@ -1041,6 +1144,7 @@ function renderAll(){
   drawAreaBounds();
   drawTolerancePreview();
   drawCalibPoints();
+  drawCalibError();
    if(state.viewMode !== 'original') drawExtractedPoints();
    if(state.viewMode === 'overlay' || state.viewMode === 'difference' || state.viewMode === 'dsc' || state.analysisMode === 'ddsc') drawDigitizedCurve();
    if(state.analysisMode === 'ddsc' && state.ddscReady) drawDerivativeCurve();
@@ -1122,6 +1226,191 @@ function drawCalibPoints(){
     ctx.fillText(k, p.x+9, p.y-9);
     ctx.restore();
   });
+}
+
+function drawCalibError(){
+  if(!state.calibError.show || !complete()) return;
+  
+  // Resolve CSS custom properties once
+  const dangerColor = getComputedStyle(document.documentElement).getPropertyValue('--danger').trim() || '#F97362';
+  const okColor = getComputedStyle(document.documentElement).getPropertyValue('--ok').trim() || '#8CE99A';
+  const amberColor = getComputedStyle(document.documentElement).getPropertyValue('--amber').trim() || '#E8B34D';
+  const mutedColor = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#8A9298';
+  
+  ctx.save();
+  
+  // Draw error vectors for each calibration point (self-consistency check)
+  CALIB_KEYS.forEach(key => {
+    const c = state.calib[key];
+    if(c.val === null || c.px === null) return;
+    
+    // Get the correct (X,Y) data coordinates for this calibration point
+    let xv, yv;
+    if(key === 'X1') { xv = state.calib.X1.val; yv = state.calib.Y1.val; }
+    else if(key === 'X2') { xv = state.calib.X2.val; yv = state.calib.Y1.val; }
+    else if(key === 'Y1') { xv = state.calib.X1.val; yv = state.calib.Y1.val; }
+    else if(key === 'Y2') { xv = state.calib.X1.val; yv = state.calib.Y2.val; }
+    else return;
+    
+    if(xv === null || yv === null) return;
+    
+    const err = computeCalibError(xv, yv);
+    if(!err || err.errorMag < 0.1) return;
+    
+    // Expected position (exact inverse)
+    const expectedScreen = imgToScreen(err.expectedPx, err.expectedPy);
+    // Actual position (approximate inverse - what dataToPx gives)
+    const actualScreen = imgToScreen(err.actualPx, err.actualPy);
+    // Original calibration point
+    const origScreen = imgToScreen(c.px, c.py);
+    
+    // Draw line from expected to actual (error vector)
+    ctx.beginPath();
+    ctx.moveTo(expectedScreen.x, expectedScreen.y);
+    ctx.lineTo(actualScreen.x, actualScreen.y);
+    ctx.strokeStyle = dangerColor;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    
+    // Circle at expected position (where it should be)
+    ctx.beginPath();
+    ctx.arc(expectedScreen.x, expectedScreen.y, 6, 0, Math.PI*2);
+    ctx.strokeStyle = okColor;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    
+    // Circle at actual position (where dataToPx puts it)
+    ctx.beginPath();
+    ctx.arc(actualScreen.x, actualScreen.y, 6, 0, Math.PI*2);
+    ctx.strokeStyle = dangerColor;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    
+    // Label
+    ctx.font = '10px JetBrains Mono, monospace';
+    ctx.fillStyle = dangerColor;
+    ctx.fillText(key + ' err: ' + err.errorMag.toFixed(2) + 'px', 
+                 actualScreen.x + 10, actualScreen.y - 10);
+  });
+  
+  // Draw error for user test points
+  state.calibError.testPoints.forEach((tp, idx) => {
+    if(tp.errorMag < 0.1) return;
+    
+    const expectedScreen = imgToScreen(tp.expectedPx, tp.expectedPy);
+    const actualScreen = imgToScreen(tp.actualPx, tp.actualPy);
+    
+    // Error vector line
+    ctx.beginPath();
+    ctx.moveTo(expectedScreen.x, expectedScreen.y);
+    ctx.lineTo(actualScreen.x, actualScreen.y);
+    ctx.strokeStyle = amberColor;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    
+    // Circle at expected
+    ctx.beginPath();
+    ctx.arc(expectedScreen.x, expectedScreen.y, 5, 0, Math.PI*2);
+    ctx.strokeStyle = okColor;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    
+    // Circle at actual
+    ctx.beginPath();
+    ctx.arc(actualScreen.x, actualScreen.y, 5, 0, Math.PI*2);
+    ctx.strokeStyle = amberColor;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    
+    // Label
+    ctx.font = '10px JetBrains Mono, monospace';
+    ctx.fillStyle = amberColor;
+    ctx.fillText('T' + (idx+1) + ' err: ' + tp.errorMag.toFixed(2) + 'px', 
+                 actualScreen.x + 10, actualScreen.y - 10);
+  });
+  
+  // If no errors to show but debug is on, draw a grid of test points across the calibration area
+  // to visualize the error field
+  if(state.calibError.testPoints.length === 0){
+    drawCalibErrorField();
+  }
+  
+  ctx.restore();
+}
+
+function drawCalibErrorField(){
+  const bb = bboxFromCalib();
+  if(!bb) return;
+  
+  const c = state.calib;
+  const xMin = c.X1.val, xMax = c.X2.val;
+  const yMin = c.Y1.val, yMax = c.Y2.val;
+  if(xMin === null || xMax === null || yMin === null || yMax === null) return;
+  
+  // Resolve CSS custom properties
+  const dangerColor = getComputedStyle(document.documentElement).getPropertyValue('--danger').trim() || '#F97362';
+  const okColor = getComputedStyle(document.documentElement).getPropertyValue('--ok').trim() || '#8CE99A';
+  const amberColor = getComputedStyle(document.documentElement).getPropertyValue('--amber').trim() || '#E8B34D';
+  const mutedColor = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() || '#8A9298';
+  
+  // Sample a 5x5 grid across the data range
+  const nx = 5, ny = 5;
+  let maxError = 0;
+  const errors = [];
+  
+  for(let ix=0; ix<nx; ix++){
+    for(let iy=0; iy<ny; iy++){
+      const tX = ix/(nx-1);
+      const tY = iy/(ny-1);
+      const xv = xMin + tX*(xMax-xMin);
+      const yv = yMin + tY*(yMax-yMin);
+      
+      const err = computeCalibError(xv, yv);
+      if(err){
+        maxError = Math.max(maxError, err.errorMag);
+        errors.push({xv, yv, err});
+      }
+    }
+  }
+  
+  if(maxError < 0.1) return; // negligible error
+  
+  // Draw error vectors scaled for visibility
+  errors.forEach(e => {
+    const expectedScreen = imgToScreen(e.err.expectedPx, e.err.expectedPy);
+    const actualScreen = imgToScreen(e.err.actualPx, e.err.actualPy);
+    
+    // Scale the error vector for visibility (max 30px on screen)
+    const scale = Math.min(30 / Math.max(e.err.errorMag, 0.01), 10);
+    const scaledEnd = {
+      x: expectedScreen.x + (actualScreen.x - expectedScreen.x) * scale,
+      y: expectedScreen.y + (actualScreen.y - expectedScreen.y) * scale
+    };
+    
+    // Color by error magnitude
+    const hue = 120 * (1 - e.err.errorMag / maxError); // green to red
+    ctx.beginPath();
+    ctx.moveTo(expectedScreen.x, expectedScreen.y);
+    ctx.lineTo(scaledEnd.x, scaledEnd.y);
+    ctx.strokeStyle = 'hsl(' + hue + ', 80%, 50%)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    
+    // Small dot at expected position
+    ctx.beginPath();
+    ctx.arc(expectedScreen.x, expectedScreen.y, 2, 0, Math.PI*2);
+    ctx.fillStyle = 'hsl(' + hue + ', 80%, 50%)';
+    ctx.fill();
+  });
+  
+  // Legend
+  ctx.font = '9px JetBrains Mono, monospace';
+  ctx.fillStyle = mutedColor;
+  ctx.fillText('誤差フィールド (緑→赤: 小→大, 拡大表示)', 10, 20);
 }
 
 function drawExtractedPoints(){
@@ -1323,7 +1612,9 @@ function resetCalibration(){
   state.calib.X2 = {px:null,py:null,val:null};
   state.calib.Y1 = {px:null,py:null,val:null};
   state.calib.Y2 = {px:null,py:null,val:null};
+  state.calibError.testPoints = [];
   renderCalibGrid();
+  renderCalibErrorGrid();
 }
 
 function renderCalibGrid(){
@@ -1373,6 +1664,7 @@ function mkValInput(key, placeholder){
   input.value = state.calib[key].val ?? '';
   input.addEventListener('input', ()=>{
     state.calib[key].val = input.value === '' ? null : parseFloat(input.value);
+    renderCalibErrorGrid();
   });
   return input;
 }
@@ -1383,6 +1675,7 @@ function armCalib(key, syncKeys){
   state.calibSync = syncKeys || null;
   updateModeChip();
   renderCalibGrid();
+  renderCalibErrorGrid();
   toast('画像上でクリックして ' + key + ' の位置を指定してください');
 }
 
@@ -1391,6 +1684,7 @@ function setCalibPixel(key, px, py){
   if(state.calibSync){
     state.calibSync.forEach(k=>{ state.calib[k].px = px; state.calib[k].py = py; });
   }
+  renderCalibErrorGrid();
 }
 
 $('chkCommonOrigin').addEventListener('change', (e)=>{
@@ -1400,10 +1694,160 @@ $('chkCommonOrigin').addEventListener('change', (e)=>{
     if(state.calib.X1.px !== null){ state.calib.Y1.px = state.calib.X1.px; state.calib.Y1.py = state.calib.X1.py; }
   }
   renderCalibGrid();
+  renderCalibErrorGrid();
 });
 
-$('selScaleX').addEventListener('change', e=>{ state.calib.scaleX = e.target.value; });
-$('selScaleY').addEventListener('change', e=>{ state.calib.scaleY = e.target.value; });
+$('selScaleX').addEventListener('change', e=>{ state.calib.scaleX = e.target.value; renderCalibErrorGrid(); });
+$('selScaleY').addEventListener('change', e=>{ state.calib.scaleY = e.target.value; renderCalibErrorGrid(); });
+
+/* ---- Calibration Error Debug ---- */
+function renderCalibErrorGrid(){
+  const wrap = $('calibErrorGrid');
+  if(!wrap) return;
+  wrap.innerHTML = '';
+  
+  // Show error for each calibration point using the known data values
+  CALIB_KEYS.forEach(key => {
+    const c = state.calib[key];
+    if(c.val === null || c.px === null) return;
+    
+    // Get the actual data coordinates for this calibration point
+    let xv, yv;
+    if(key === 'X1') { xv = state.calib.X1.val; yv = state.calib.Y1.val; }
+    else if(key === 'X2') { xv = state.calib.X2.val; yv = state.calib.Y1.val; }
+    else if(key === 'Y1') { xv = state.calib.X1.val; yv = state.calib.Y1.val; }
+    else if(key === 'Y2') { xv = state.calib.X1.val; yv = state.calib.Y2.val; }
+    else return;
+    
+    if(xv === null || yv === null) return;
+    
+    const err = computeCalibError(xv, yv);
+    if(!err) return;
+    
+    const div = document.createElement('div');
+    div.className = 'calib-item';
+    
+    const lbl = document.createElement('div');
+    lbl.className = 'lbl';
+    lbl.textContent = key;
+    div.appendChild(lbl);
+    
+    const valDiv = document.createElement('div');
+    valDiv.style.display = 'flex';
+    valDiv.style.flexDirection = 'column';
+    valDiv.style.gap = '2px';
+    valDiv.style.flex = '1';
+    valDiv.style.fontSize = '11px';
+    valDiv.style.fontFamily = 'var(--mono)';
+    valDiv.style.color = err.errorMag > 0.5 ? 'var(--danger)' : 'var(--accent)';
+    valDiv.innerHTML = 
+      '値: ' + fmt(c.val) + '<br>' +
+      '逆変換誤差: ' + err.errorMag.toFixed(3) + ' px<br>' +
+      'Δx: ' + err.errorPx.toFixed(3) + ' px, Δy: ' + err.errorPy.toFixed(3) + ' px';
+    div.appendChild(valDiv);
+    
+    wrap.appendChild(div);
+  });
+  
+  // Also show any user-added test points
+  if(state.calibError.testPoints.length > 0){
+    const sep = document.createElement('div');
+    sep.style.height = '8px';
+    wrap.appendChild(sep);
+    
+    const title = document.createElement('div');
+    title.className = 'lbl';
+    title.textContent = 'テスト点';
+    title.style.marginBottom = '4px';
+    wrap.appendChild(title);
+    
+    state.calibError.testPoints.forEach((tp, idx) => {
+      const div = document.createElement('div');
+      div.className = 'calib-item';
+      div.style.fontSize = '11px';
+      
+      const lbl = document.createElement('div');
+      lbl.className = 'lbl';
+      lbl.textContent = 'T' + (idx+1);
+      div.appendChild(lbl);
+      
+      const valDiv = document.createElement('div');
+      valDiv.style.display = 'flex';
+      valDiv.style.flexDirection = 'column';
+      valDiv.style.gap = '2px';
+      valDiv.style.flex = '1';
+      valDiv.style.fontFamily = 'var(--mono)';
+      valDiv.style.color = tp.errorMag > 0.5 ? 'var(--danger)' : 'var(--accent)';
+      valDiv.innerHTML = 
+        '(' + fmt(tp.x) + ', ' + fmt(tp.y) + ')' + '<br>' +
+        '誤差: ' + tp.errorMag.toFixed(3) + ' px' + '<br>' +
+        'Δx: ' + tp.errorPx.toFixed(3) + ' px, Δy: ' + tp.errorPy.toFixed(3) + ' px';
+      div.appendChild(valDiv);
+      
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn xs danger';
+      delBtn.textContent = '削除';
+      delBtn.onclick = () => {
+        state.calibError.testPoints.splice(idx, 1);
+        renderCalibErrorGrid();
+        renderCalibErrorList();
+        renderAll();
+      };
+      div.appendChild(delBtn);
+      
+      wrap.appendChild(div);
+    });
+  }
+}
+
+function renderCalibErrorList(){
+  const list = $('calibErrorList');
+  if(!list) return;
+  
+  if(state.calibError.testPoints.length === 0){
+    list.innerHTML = '<p class="hint">テスト点がありません。上部から追加してください。</p>';
+    return;
+  }
+  
+  let html = '<table class="pts" style="font-size:11px;"><thead><tr><th>#</th><th>X</th><th>Y</th><th>誤差(px)</th><th>Δx(px)</th><th>Δy(px)</th></tr></thead><tbody>';
+  state.calibError.testPoints.forEach((tp, idx) => {
+    html += '<tr>' +
+      '<td class="idx">' + (idx+1) + '</td>' +
+      '<td>' + fmt(tp.x) + '</td>' +
+      '<td>' + fmt(tp.y) + '</td>' +
+      '<td style="color:' + (tp.errorMag > 0.5 ? 'var(--danger)' : 'var(--accent)') + ';">' + tp.errorMag.toFixed(3) + '</td>' +
+      '<td>' + tp.errorPx.toFixed(3) + '</td>' +
+      '<td>' + tp.errorPy.toFixed(3) + '</td>' +
+      '</tr>';
+  });
+  html += '</tbody></table>';
+  list.innerHTML = html;
+}
+
+$('chkShowCalibError').addEventListener('change', (e)=>{
+  state.calibError.show = e.target.checked;
+  renderCalibErrorGrid();
+  renderCalibErrorList();
+  renderAll();
+});
+
+$('btnAddTestPoint').addEventListener('click', ()=>{
+  const xv = parseFloat($('numTestX').value);
+  const yv = parseFloat($('numTestY').value);
+  if(isNaN(xv) || isNaN(yv)){ toast('X値とY値の両方を入力してください'); return; }
+  if(!complete()){ toast('キャリブレーションが未完了です'); return; }
+  
+  const err = computeCalibError(xv, yv);
+  if(err){
+    state.calibError.testPoints.push(err);
+    $('numTestX').value = '';
+    $('numTestY').value = '';
+    renderCalibErrorGrid();
+    renderCalibErrorList();
+    renderAll();
+    toast('テスト点を追加: (' + fmt(xv) + ', ' + fmt(yv) + ') 誤差 ' + err.errorMag.toFixed(3) + ' px');
+  }
+});
 
 /* ---- edge-detection based area auto-suggest ---- */
 $('btnAutoDetect').addEventListener('click', ()=>{
@@ -1418,6 +1862,7 @@ $('btnAutoDetect').addEventListener('click', ()=>{
     // already coincident (X1==Y1)
   }
   renderCalibGrid();
+  renderCalibErrorGrid();
   renderAll();
   updateTolerancePreview();
   toast('プロット領域の候補を検出しました。各点の数値を入力してください。');
@@ -2351,6 +2796,7 @@ $('btnCopy').addEventListener('click', async ()=>{
    INIT
    ========================================================================= */
 renderCalibGrid();
+renderCalibErrorGrid();
 resizeStage();
 updateModeChip();
 
